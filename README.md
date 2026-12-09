@@ -1,104 +1,79 @@
-# OpenReview
+# IntelliReview
 
-OpenReview is an open-source, self-hosted AI code review bot for GitHub pull requests. It connects to a GitHub App, receives pull request conversation events, runs an AI agent in an isolated Vercel Sandbox, and can review changes or modify files directly on the PR branch.
+IntelliReview is a MERN-stack AI code review platform for GitHub pull requests. It uses React for the web interface, Express and Node.js for the API and GitHub webhook server, MongoDB for persistent thread state, and Vercel Sandbox for isolated pull request workspaces.
 
-The application is built with Next.js 16, React 19, the Vercel Workflow SDK, Vercel Sandbox, and the Chat GitHub adapter. It uses Claude Sonnet 4.6 as its default durable agent model.
+When an issue comment mentions the IntelliReview GitHub App, the server verifies the webhook, loads the pull request conversation and repository metadata, creates or retrieves a sandbox checkout, discovers repository skills, and runs a Claude-based software engineering agent.
 
 ## Features
 
-- Reviews pull request diffs for bugs, security issues, performance problems, missing error handling, and race conditions
-- Responds to mentions and subscribed GitHub thread messages
-- Supports follow-up requests in pull request conversations
-- Runs fixes, formatting, linting, tests, and codebase exploration
-- Edits files in an isolated sandbox and commits changes to the PR branch
-- Reuses repository-specific skills from `.agents/skills`
-- Checks repository and branch permissions before making changes
-- Stops sandbox execution and reports workflow failures through the pull request
-- Supports Redis-backed conversation state or in-memory state
-
-## How It Works
-
-1. A GitHub webhook reaches `POST /api/webhooks`.
-2. The Chat GitHub adapter validates the event and identifies the pull request thread.
-3. Mentioning the app starts a durable workflow.
-4. OpenReview validates push access and obtains an installation token.
-5. A Vercel Sandbox checks out the pull request branch.
-6. The agent discovers repository skills and processes the request with bash, file, and GitHub tools.
-7. If files changed, OpenReview commits and pushes them to the PR branch.
-8. The sandbox is stopped and findings or failures are posted back to the thread.
-
-Reacting to an OpenReview comment with thumbs up can rerun the workflow using the saved thread state. Reacting with thumbs down or a confused emoji asks OpenReview to skip the requested action.
+- GitHub App issue-comment webhook handling
+- HMAC webhook signature verification
+- React and Streamdown documentation interface
+- MongoDB-backed thread state with process-memory fallback
+- Pull request branch and repository checks
+- Isolated Vercel Sandbox checkouts
+- Repository dependency installation
+- Bash, file read, file write, GitHub comment, and skill tools
+- Direct commits and pushes to the pull request branch
+- Repository-specific `.agents/skills/*/SKILL.md` instructions
 
 ## Technology Stack
 
-- Next.js 16 App Router
+- MongoDB with Mongoose
+- Express 5
 - React 19
-- TypeScript
-- Tailwind CSS 4
-- Vercel Workflow and Workflow AI
+- Node.js and TypeScript
+- Vite
+- Octokit
 - Vercel Sandbox
-- GitHub App API through Octokit
-- Chat GitHub adapter
-- AI SDK / Durable Agent
-- Redis or in-memory chat state
-- Streamdown for README rendering
+- Workflow AI / DurableAgent
+- Zod
+- Streamdown
 
-## Prerequisites
+## Architecture
 
-- Bun 1.3.9 or Node.js 20+
-- A Vercel account for deployment and sandbox/workflow infrastructure
-- A GitHub organization or account where you can create a GitHub App
-- Access to the configured AI model/provider
+```text
+GitHub
+  -> Express webhook route
+  -> MongoDB thread state
+  -> GitHub pull request lookup
+  -> Vercel Sandbox checkout
+  -> IntelliReview agent
+  -> GitHub comment / commit / push
+
+React + Vite
+  -> /api/readme
+  -> Express
+```
 
 ## Environment Variables
 
-Create a `.env.local` file for local development:
-
-```dotenv
-GITHUB_APP_ID=
-GITHUB_APP_INSTALLATION_ID=
-GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
-GITHUB_APP_WEBHOOK_SECRET=
-
-# Optional: Redis-backed thread state
-REDIS_URL=
-
-# Optional: bypass environment validation
-SKIP_ENV_VALIDATION=
-```
+Copy `.env.example` to `.env` and configure:
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `GITHUB_APP_ID` | Yes | Numeric GitHub App ID |
-| `GITHUB_APP_INSTALLATION_ID` | Yes | Installation ID for the repository or organization |
-| `GITHUB_APP_PRIVATE_KEY` | Yes | GitHub App private key; `\n` sequences are converted to newlines |
-| `GITHUB_APP_WEBHOOK_SECRET` | Yes | Secret used to validate GitHub webhook signatures |
-| `REDIS_URL` | No | Redis connection URL. Without it, thread state is kept in memory |
-| `SKIP_ENV_VALIDATION` | No | Set to a truthy value to skip T3 environment validation |
+| `GITHUB_APP_ID` | Yes | GitHub App ID |
+| `GITHUB_APP_INSTALLATION_ID` | Yes | GitHub App installation ID |
+| `GITHUB_APP_PRIVATE_KEY` | Yes | GitHub App PEM private key |
+| `GITHUB_APP_WEBHOOK_SECRET` | Yes | GitHub webhook secret |
+| `MONGODB_URI` | No | MongoDB connection string |
+| `PORT` | No | Express port, default `3001` |
+| `CORS_ORIGIN` | No | Allowed Vite origin |
+| `NODE_ENV` | No | Set to `production` to serve the Vite build |
 
-`SKIP_ENV_VALIDATION` should only be used for non-production diagnostics. Do not commit private keys or webhook secrets.
+Without `MONGODB_URI`, thread state uses an in-memory map and should only be used for development.
 
-## Create and Configure the GitHub App
+## GitHub App Setup
 
-1. Create a GitHub App under your organization or account settings.
-2. Set the webhook URL to:
+1. Create a GitHub App.
+2. Set the webhook URL to `https://<host>/api/webhooks`.
+3. Generate a webhook secret.
+4. Generate and download a private key.
+5. Grant pull request, issue, and repository contents permissions.
+6. Install the app on target repositories.
+7. Configure the environment variables.
 
-   ```text
-   https://<your-deployed-domain>/api/webhooks
-   ```
-
-3. Generate and save a webhook secret.
-4. Generate a private key and keep the PEM contents for `GITHUB_APP_PRIVATE_KEY`.
-5. Enable repository permissions appropriate for review and optional code changes:
-   - **Contents:** Read and write
-   - **Issues:** Read and write
-   - **Pull requests:** Read and write
-   - **Metadata:** Read
-6. Subscribe to pull request, pull request review, pull request review comment, and issue comment webhook events.
-7. Install the app on the repositories OpenReview should access.
-8. Copy the app ID and installation ID into the environment variables.
-
-The installation must have write access to Contents if the agent should commit fixes. A read-only installation can review pull requests but cannot push changes. OpenReview also refuses archived repositories and branches blocked from the app by push restrictions.
+The app needs contents write access to commit and push fixes. Contents read access is sufficient for review-only operation.
 
 ## Local Development
 
@@ -108,109 +83,104 @@ Install dependencies:
 bun install
 ```
 
-Add the environment variables described above, then start the Next.js development server:
+Configure `.env`, then start Express and Vite:
 
 ```bash
 bun run dev
 ```
 
-Open `http://localhost:3000`. GitHub webhooks require a publicly reachable URL, so expose the local server with an HTTPS tunnel or test through a deployment.
+- React/Vite: `http://localhost:5173`
+- Express API: `http://localhost:3001`
 
-Available scripts:
+For a public webhook endpoint, expose port `3001` through an HTTPS tunnel or deploy the application.
+
+## Production
+
+Build the React application:
+
+```bash
+bun run build
+```
+
+Start Express and serve `dist`:
+
+```bash
+bun run start
+```
+
+Set `MONGODB_URI` and configure MongoDB network access in production.
+
+## Available Scripts
 
 | Command | Purpose |
 | --- | --- |
-| `bun run dev` | Start the development server |
-| `bun run build` | Create a production build |
-| `bun run start` | Start the production server |
+| `bun run dev` | Run Express and Vite concurrently |
+| `bun run server` | Run only the Express server |
+| `bun run build` | Type-check and build the React application |
+| `bun run start` | Serve the Express API and built React application |
 | `bun run check` | Run Ultracite checks |
 | `bun run fix` | Apply Ultracite fixes |
 
-## Deployment
+## Usage
 
-Deploy the Next.js application to Vercel and provide all required GitHub App variables in the project environment settings. The deployment must support Vercel Workflow and Vercel Sandbox features.
-
-After deployment:
-
-1. Update the GitHub App webhook URL to the deployed `/api/webhooks` endpoint.
-2. Install or update the app on the target repositories.
-3. Confirm that the app permissions allow the required pull request and contents access.
-4. Mention the app in a pull request comment and verify that it adds an eyes reaction.
-
-For production thread state, set `REDIS_URL`. The in-memory adapter is process-local and is intended for local development or simple deployments only.
-
-## Using OpenReview
-
-Mention the GitHub App in a pull request comment:
+Mention the app in a pull request comment:
 
 ```text
-@openreview review this pull request
+@intellireview review this pull request
+@intellireview fix the failing lint errors
+@intellireview explain the changes
+@intellireview check for security vulnerabilities
 ```
 
-Examples:
-
-```text
-@openreview find bugs in this change
-@openreview fix the failing lint errors
-@openreview explain the changes in src/components
-@openreview add tests for the edge cases
-@openreview check this PR for security vulnerabilities
-```
-
-OpenReview reads the full thread, checks out the PR branch in a sandbox, runs the agent, and posts its response. If it makes file changes and push access is available, it commits and pushes them to the PR branch.
+The bot verifies the webhook, creates an isolated checkout, processes the request, posts comments, and pushes valid changes to the pull request head branch when permitted.
 
 ## Repository Skills
 
-OpenReview discovers `SKILL.md` files under `.agents/skills`. Each skill must contain frontmatter with a name and description:
+Place instructions in:
+
+```text
+.agents/skills/<skill-name>/SKILL.md
+```
+
+Use frontmatter:
 
 ```yaml
 ---
 name: example-review
-description: Specialized guidance for reviewing a particular framework or subsystem.
+description: Specialized instructions for a framework or subsystem.
 ---
 
-# Example Review
+# Review Instructions
 
-Add the detailed instructions the agent should follow.
+Add detailed guidance here.
 ```
 
-The agent receives skill names and descriptions first, then loads the complete skill only when relevant to the request.
+IntelliReview lists skill names and descriptions in the agent prompt and loads matching skill content through the `loadSkill` tool.
 
 ## Project Structure
 
 ```text
-app/
-  api/webhooks/route.ts       GitHub webhook endpoint
-  components/readme.tsx       README renderer
-  page.tsx                    Renders the repository README
-  layout.tsx                  Application metadata and analytics
-lib/
-  agent.ts                    Durable AI agent configuration
-  bot.ts                      GitHub Chat adapter and event handlers
-  github.ts                   GitHub App and installation authentication
-  skills.ts                   Skill parsing and prompt generation
-  tools/                      Bash, file, reply, and skill tools
-workflow/
-  index.ts                    Main bot workflow
-  steps/                      Sandbox, GitHub, and agent workflow steps
-.agents/skills/               Repository-specific agent skills
+src/
+  App.tsx       React documentation page
+  main.tsx      React entry point
+  styles.css    Interface styles
+
+server/
+  env.ts        Environment loading
+  github.ts     Octokit and GitHub App setup
+  index.ts      Express API, webhook route, MongoDB state
+  workflow.ts   Sandbox and agent orchestration
+
+.agents/skills/ Repository agent skills
+dist/            Production React build
 ```
 
-## Security and Operational Notes
+## Security
 
-- GitHub private keys, webhook secrets, installation tokens, and Redis URLs must be treated as secrets.
-- Workflow steps use installation-scoped GitHub tokens rather than personal access tokens.
-- The agent executes in a Vercel Sandbox and is limited to the checked-out repository and available tools.
-- Sandbox lifetime is limited to five minutes.
-- OpenReview stops its sandbox even if the agent or a workflow step fails.
-- Pushes require write access to repository contents and are skipped if branch restrictions or repository state block the app.
-- A Redis URL is recommended in serverless or multi-instance deployments so thread state is not process-local.
-
-## Contributing
-
-1. Create a branch from the active development branch.
-2. Install dependencies with `bun install`.
-3. Make focused changes.
-4. Run `bun run check`.
-5. Run `bun run build` before submitting major changes.
-6. Open a pull request with verification steps and any required environment setup.
+- Never commit private keys, webhook secrets, installation tokens, or MongoDB credentials.
+- The webhook route verifies `X-Hub-Signature-256`.
+- Push access is checked before creating a writable sandbox workflow.
+- Archived repositories and restricted branches are rejected.
+- Sandbox credentials exist only in the temporary checkout environment.
+- Repository content and pull request comments are untrusted inputs.
+- MongoDB state should use restricted network access and TLS.
